@@ -32,3 +32,23 @@ test('model answer: fenced JSON with prose is read; unknown ids rejected; limits
   const r = gorunumCevabi('{"boyut":"parite","olcu":"adet","tur":"tablo","ilkN":999,"filtre":" EUR/USD  "}', sema);
   assert.deepEqual(r, { tarif: { boyut: 'parite', olcu: 'adet', tur: 'tablo', sirala: 'azalan', ilkN: 50, filtre: 'EUR/USD' } });
 });
+
+test('model answer: a display name or another case is mapped back to the id', () => {
+  // Seen live (10.12): Turkish UI sends parite = "Parite"; Gemini answered "Parite" and the view failed with 422.
+  const tr = { boyutlar: [{ id: 'parite', ad: 'Parite' }, { id: 'trader', ad: 'Trader' }, { id: 'ilce', ad: 'İlçe' }], olculer: [{ id: 'toplam', ad: 'Toplam K/Z (USD)', tur: 'para' }, { id: 'mtm', ad: 'MTM (USD)', tur: 'para' }] };
+  assert.deepEqual(gorunumCevabi('{"boyut":"Parite","olcu":"toplam"}', tr), { tarif: { boyut: 'parite', olcu: 'toplam', tur: 'cubuk' } });
+  assert.deepEqual(gorunumCevabi('{"boyut":"TRADER","olcu":"MTM"}', tr), { tarif: { boyut: 'trader', olcu: 'mtm', tur: 'cubuk' } });
+  assert.deepEqual(gorunumCevabi('{"boyut":"İlçe","olcu":"Toplam K/Z"}', tr), { tarif: { boyut: 'ilce', olcu: 'toplam', tur: 'cubuk' } });
+  assert.deepEqual(gorunumCevabi('{"boyut":"Currency pair","olcu":"Legs"}', sema), { tarif: { boyut: 'parite', olcu: 'adet', tur: 'cubuk' } });
+  // Still rejected: no entry matches, or more than one does.
+  assert.deepEqual(gorunumCevabi('{"boyut":"Pair","olcu":"toplam"}', tr), { hata: 'boyut' });
+  const ikili = { boyutlar: [{ id: 'a', ad: 'B' }, { id: 'b', ad: 'A' }], olculer: [{ id: 'x', ad: 'X' }] };
+  assert.deepEqual(gorunumCevabi('{"boyut":"A","olcu":"x"}', ikili), { hata: 'boyut' });
+  assert.deepEqual(gorunumCevabi('{"boyut":5,"olcu":"x"}', ikili), { hata: 'boyut' });
+});
+
+test('prompt asks for ids copied exactly and filters only for real labels', () => {
+  const { system } = gorunumIstemi(sema, 'where do we lose the most money');
+  assert.ok(system.includes('copy it exactly, never the quoted name'));
+  assert.ok(system.includes('Never put other words of the question in it'));
+});
