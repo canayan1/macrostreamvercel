@@ -69,8 +69,14 @@ let geminiModel = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 let groqModel = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
 const surum = (ad: string) => Number((/(\d+(?:\.\d+)?)/.exec(ad) ?? [])[1] ?? 0);
 
+// The Gemini API key travels in the x-goog-api-key header, never in the URL: URLs end up in
+// request logs, traces and error messages along the way, headers are not recorded there.
+const geminiHeaders = (apiKey: string) => ({ 'Content-Type': 'application/json', 'x-goog-api-key': apiKey });
+
 async function geminiModelBul(apiKey: string): Promise<string | null> {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}&pageSize=200`);
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+    headers: geminiHeaders(apiKey),
+  });
   if (!r.ok) return null;
   const d: any = await r.json();
   const adlar: string[] = (d.models ?? [])
@@ -94,8 +100,8 @@ async function geminiChat(system: string, history: Msg[], maxTokens = 700, yenid
     generationConfig: { maxOutputTokens: maxTokens, temperature: 0.6, topP: 0.9 },
   };
   const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
+    { method: 'POST', headers: geminiHeaders(apiKey), body: JSON.stringify(body) }
   );
   if (!resp.ok) {
     const t = await resp.text();
