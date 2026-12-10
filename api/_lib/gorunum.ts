@@ -37,11 +37,29 @@ Reply with ONLY a JSON object, no prose, with these keys:
   "tur": "cubuk" (bar, default), "cizgi" (line, for time-like dimensions or trends) or "tablo" (table, when a list is asked for)
   optional "sirala": "azalan" (largest first) or "artan" (smallest first)
   optional "ilkN": integer 1-50 when the question asks for a top, bottom, best, worst or first N
-  optional "filtre": a short text when the question restricts to one label, e.g. "only EUR/USD" → "EUR/USD"
+  optional "filtre": only when the question keeps one specific label, such as a pair, a trader or a book name, e.g. "only EUR/USD" → "EUR/USD". Never put other words of the question in it ("most losses", "biggest losers", "en çok zarar" are not labels).
+An id is the word before "=" in the lists below; copy it exactly, never the quoted name.
 If the question names nothing from the lists, pick the closest dimension and measure. Never invent ids.
 Dimensions: ${sema.boyutlar.map(b => `${b.id} = "${b.ad}"`).join('; ')}
 Measures: ${sema.olculer.map(o => `${o.id} = "${o.ad}"${o.tur ? ` (${o.tur})` : ''}`).join('; ')}`;
   return { system, user: soru };
+}
+
+// Case-insensitive, with Turkish dotted/dotless i folded together.
+const yalinMetin = (s: string) => s.trim().toLowerCase().replace(/i\u0307/g, 'i').replace(/ı/g, 'i').replace(/\s+/g, ' ');
+const birimsiz = (s: string) => s.replace(/\s*\([^)]*\)\s*$/, '');
+
+// Models sometimes answer with the display name ("Parite" for parite) or another case ("MTM" for
+// mtm), most often when id and name differ only in case. Such an answer is mapped back to the list's
+// own id; an answer that matches no entry, or more than one, is still rejected.
+function kimlikBul(liste: { id: string; ad: string }[], deger: unknown): string | null {
+  if (typeof deger !== 'string') return null;
+  const tam = liste.find(x => x.id === deger);
+  if (tam) return tam.id;
+  const d = yalinMetin(deger);
+  if (!d) return null;
+  const adaylar = liste.filter(x => [x.id, x.ad, birimsiz(x.ad)].some(s => yalinMetin(s) === d));
+  return adaylar.length === 1 ? adaylar[0].id : null;
 }
 
 // A model answer may wrap the JSON in a code fence or add a sentence; the first {...} block is read.
@@ -51,10 +69,12 @@ export function gorunumCevabi(metin: string, sema: Sema): { tarif: Tarif } | { h
   let o: Record<string, unknown>;
   try { o = JSON.parse(m[0]); } catch { return { hata: 'json' }; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return { hata: 'bicim' };
-  if (!sema.boyutlar.some(b => b.id === o.boyut)) return { hata: 'boyut' };
-  if (!sema.olculer.some(x => x.id === o.olcu)) return { hata: 'olcu' };
+  const boyut = kimlikBul(sema.boyutlar, o.boyut);
+  if (!boyut) return { hata: 'boyut' };
+  const olcu = kimlikBul(sema.olculer, o.olcu);
+  if (!olcu) return { hata: 'olcu' };
   const tur = o.tur === 'cizgi' || o.tur === 'tablo' ? o.tur : 'cubuk';
-  const tarif: Tarif = { boyut: o.boyut as string, olcu: o.olcu as string, tur };
+  const tarif: Tarif = { boyut, olcu, tur };
   if (o.sirala === 'artan' || o.sirala === 'azalan') tarif.sirala = o.sirala;
   if (o.ilkN !== undefined && o.ilkN !== null) {
     const n = Math.floor(Number(o.ilkN));
